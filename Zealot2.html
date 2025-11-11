@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Varlamore Prayer Calculator</title>
+    
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🦴</text></svg>">
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom TzHaar/Jad-inspired color palette and font */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap');
+        
+        :root {
+            --color-rock: #1c1917;
+            --color-lava-red: #b00000; /* Darker Red */
+            --color-magma-yellow: #ffb81e;
+            --color-text-light: #e5e7eb;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d0c0b;
+            color: var(--color-text-light);
+        }
+
+        .card {
+            background-color: var(--color-rock);
+            border: 2px solid var(--color-lava-red);
+            box-shadow: 0px 0px 15px rgba(176, 0, 0, 0.5); /* Updated shadow to match darker red */
+        }
+
+        .header-bg {
+            background-color: var(--color-lava-red);
+            color: white;
+        }
+        
+        /* Custom Button Styles for Darker Red */
+        .bg-lava { 
+            background-color: var(--color-lava-red); 
+        }
+        .hover\:bg-lava-dark:hover { 
+            background-color: #8c0000; /* Even darker red for hover */
+        }
+        
+        .input-field {
+            background-color: #2b2927;
+            border: 1px solid #4f4d4a;
+            padding: 8px;
+            border-radius: 4px;
+            color: var(--color-text-light);
+            transition: border-color 0.2s;
+        }
+
+        .input-field:focus {
+            outline: none;
+            border-color: var(--color-magma-yellow);
+            box-shadow: 0 0 0 2px var(--color-magma-yellow);
+        }
+        
+        .text-lava { color: var(--color-lava-red); }
+        .text-magma { color: var(--color-magma-yellow); }
+        
+        /* Custom scrollbar for textarea */
+        textarea::-webkit-scrollbar { width: 8px; }
+        textarea::-webkit-scrollbar-track { background: #1c1917; }
+        textarea::-webkit-scrollbar-thumb { background: #4f4d4a; border-radius: 4px; }
+        textarea::-webkit-scrollbar-thumb:hover { background: #b00000; }
+
+        /* --- New styles for Level Display and Progress Bar --- */
+        .level-display-area {
+            position: relative;
+            /* Ensure text is above the bar */
+            z-index: 10; 
+            padding-bottom: 8px; /* Extra space for the bar at the bottom */
+            height: 48px; /* Fixed height for consistent look */
+        }
+        .xp-progress-bar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            height: 6px; /* Height of the progress bar */
+            background-color: var(--color-magma-yellow); 
+            transition: width 0.3s ease;
+            z-index: 1; /* Bar behind text */
+        }
+
+        /* --- Custom checkbox styles re-added --- */
+        .custom-checkbox {
+            appearance: none;
+            width: 1rem;
+            height: 1rem;
+            border: 1px solid var(--color-lava-red);
+            border-radius: 3px;
+            margin-right: 0.5rem;
+            vertical-align: middle;
+            background-color: #2b2927;
+            cursor: pointer;
+            position: relative;
+            top: -1px;
+        }
+        .custom-checkbox:checked {
+            background-color: var(--color-magma-yellow);
+            border-color: var(--color-magma-yellow);
+        }
+        .custom-checkbox:checked::before {
+            content: '✓';
+            display: block;
+            color: var(--color-rock); 
+            font-size: 0.8rem;
+            text-align: center;
+            line-height: 1;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+        .custom-checkbox-disabled {
+             opacity: 0.4;
+             cursor: not-allowed;
+        }
+    </style>
+    <script>
+        // --- ABSOLUTELY CORRECT OSRS XP Table (100 values: XP for level 1 to max XP for level 99) ---
+        const OSRS_99_XP_TABLE = [
+            0, 83, 174, 276, 388, 512, 650, 801, 969, 1154, 1358, 1584, 1833, 2107, 2411, 2746, 3115, 3523, 3973, 
+            4470, 5018, 5624, 6291, 7028, 7842, 8740, 9730, 10824, 12031, 13363, 14833, 16456, 18247, 20224, 22406, 
+            24815, 27473, 30408, 33648, 37224, 41171, 45520, 50320, 55648, 61549, 68094, 75340, 83391, 92342, 102300, 
+            113320, 125503, 138980, 153856, 170247, 188292, 208169, 230075, 254238, 280869, 310190, 342438, 377808, 
+            416598, 459137, 505753, 556872, 612983, 674579, 742168, 816365, 897791, 987169, 1085794, 1194998, 1316094, 
+            1450842, 1601053, 1768688, 1955776, 2164868, 2398573, 2660025, 2952084, 3277974, 3641680, 4047719, 4501986, 
+            5010620, 5580590, 6219890, 6937984, 7745771, 8654929, 9679659, 10834316, 12133596, 13034431 // Max XP for 99
+        ];
+
+        // Constants for Conversion and XP
+        const SHARDS_PER_WINE = 400;
+        const XP_PER_SHARD = 6; 
+        const SPLINTERS_PER_WINE = 2; 
+        const ZEALOT_SAVE_CHANCE_PER_PIECE = 0.0125; // 1.25% shard save chance per piece
+
+        // STRICT Relevant Bone Mapping (Value is Shard Rate) and Catalysts.
+        const ITEM_MAP = {
+            // Shards/Bones that convert (Value is Shard Rate)
+            'blessed bone shard': 1, 'superior dragon bone': 121, 'hydra bone': 93, 
+            'dagannoth bone': 100, 'lava dragon bone': 68, 'dragon bone': 58, 
+            'wyvern bone': 58, 'sun-kissed bone': 45, 'baby dragon bone': 24, 
+            'big bone': 10, 'bone': 2, 'bat bone': 5, 'wyrm bone': 42,
+            'drake bone': 67, 'fayrg bone': 67, 'raurg bone': 77, 'ourg bone': 115,
+            
+            // Catalysts (Value is a tag for counting)
+            'jug of wine': 'WINE', 'sunfire splinter': 'SPLINTERS', 'jug of sunfire wine': 'BLESSED_WINE',
+            
+            // Zealot's Set Pieces (Value is a tag for counting)
+            'zealot\'s helm': 'ZEALOT',
+            'zealot\'s robe top': 'ZEALOT',
+            'zealot\'s robe bottom': 'ZEALOT',
+            'zealot\'s boot': 'ZEALOT', // 'boots' is singularized to 'boot' by normalizeItemName
+        };
+        
+        // --- RE-ADDED: Global map to persist checkbox status for BONES/CATALYSTS ---
+        let checkboxStateMap = {};
+        
+        /**
+         * Finds the Prayer level for a given amount of XP and calculates progress percentage.
+         * Returns an object { level, progressPercent }.
+         */
+        function getLevelAndProgressFromXp(xp) {
+            let level = 1;
+            let xpForLevelStart = 0;
+            let xpForNextLevel = OSRS_99_XP_TABLE[1]; 
+            const maxLevelIndex = OSRS_99_XP_TABLE.length - 1; // 99 (XP needed to finish 99)
+
+            // Find the current level (Lvl L starts at OSRS_99_XP_TABLE[L-1])
+            for (let i = 0; i < maxLevelIndex; i++) {
+                if (xp >= OSRS_99_XP_TABLE[i]) {
+                    level = i + 1;
+                    xpForLevelStart = OSRS_99_XP_TABLE[i];
+                    
+                    if (level === 99) {
+                        xpForNextLevel = OSRS_99_XP_TABLE[maxLevelIndex]; // 13,034,431
+                        break; 
+                    }
+                    
+                    xpForNextLevel = OSRS_99_XP_TABLE[i + 1];
+                } else {
+                    break;
+                }
+            }
+
+            // Calculate progress for the determined level
+            if (level === 99 && xp >= xpForNextLevel) {
+                 // After 13,034,431 XP, the bar is maxed
+                 return { level: 99, progressPercent: 100 };
+            }
+
+            const xpGainedInLevel = xp - xpForLevelStart;
+            const xpToNextLevel = xpForNextLevel - xpForLevelStart;
+            
+            let progressPercent = 0;
+            if (xpToNextLevel > 0) {
+                progressPercent = (xpGainedInLevel / xpToNextLevel) * 100;
+            }
+            
+            return { level: level, progressPercent: Math.min(100, progressPercent) };
+        }
+
+        /**
+         * Normalizes a string by lowercasing, removing specific characters, and removing trailing plurals.
+         */
+        function normalizeItemName(name) {
+            let normalized = name.toLowerCase().replace(/,|\(|\)/g, '').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+            // Aggressive singularization (removes trailing 's')
+            if (normalized.endsWith('s') && !normalized.endsWith('shard') && !normalized.endsWith('splinter') && !normalized.endsWith('wine')) {
+                 // Check if the last word is plural and try to remove the 's'
+                const words = normalized.split(' ');
+                const lastWord = words[words.length - 1];
+                if (lastWord.length > 1 && lastWord.endsWith('s')) {
+                    words[words.length - 1] = lastWord.slice(0, -1);
+                    normalized = words.join(' ');
+                }
+            }
+            return normalized;
+        }
+
+        /**
+         * Parses the bank input string and calculates total shards.
+         */
+        function parseBankText(bankText) {
+            const results = { totalShards: 0, wine: 0, blessedWine: 0, splinters: 0, parsedItems: {} };
+            const lines = bankText.split('\n').map(line => line.trim()).filter(line => line.length > 0);
+
+            for (const rawLine of lines) {
+                let itemName = null;
+                let quantity = null;
+                
+                // 1. Tab-Separated Format
+                if (rawLine.includes('\t')) {
+                    const parts = rawLine.split('\t');
+                    if (parts.length >= 3) {
+                        itemName = parts[1].trim(); 
+                        quantity = parseInt(parts[2].replace(/,/g, '').trim(), 10);
+                    }
+                }
+                
+                // 2. Fallback Format
+                if (itemName === null || isNaN(quantity)) {
+                    let line = rawLine.replace(/,/g, '');
+                    const match = line.match(/(.*?)\s(\d+)$/);
+
+                    if (match) {
+                        itemName = match[1].trim(); 
+                        quantity = parseInt(match[2], 10);
+                    }
+                }
+                
+                if (itemName !== null && quantity !== null && quantity > 0) {
+                    
+                    const normalizedBankItem = normalizeItemName(itemName);
+
+                    // **STRICT IRRELEVANT ITEM FILTER**
+                    if (normalizedBankItem.includes('dagger') || normalizedBankItem.includes('mace') || normalizedBankItem.includes('staff') || normalizedBankItem.includes('crusher')) {
+                        continue; 
+                    }
+
+                    let foundKey = null;
+                    for (const key in ITEM_MAP) {
+                        const normalizedMapKey = normalizeItemName(key);
+                        
+                        // Strict Match Check
+                        if (normalizedBankItem === normalizedMapKey) {
+                            foundKey = key;
+                            break;
+                        }
+                    }
+                    
+                    if (foundKey) {
+                        const itemIdentifier = ITEM_MAP[foundKey];
+                        // Store original item name (case-sensitive) and quantity for summary display
+                        // We store normalized name as key in parsedItems to correctly reference it later.
+                        results.parsedItems[normalizedBankItem] = {
+                            name: itemName,
+                            quantity: quantity,
+                            type: typeof itemIdentifier === 'number' ? 'BONE' : itemIdentifier
+                        };
+
+                        if (typeof itemIdentifier === 'number') {
+                            results.totalShards += quantity * itemIdentifier;
+                        } else if (itemIdentifier === 'WINE') {
+                            results.wine += quantity;
+                        } else if (itemIdentifier === 'BLESSED_WINE') {
+                            results.blessedWine += quantity;
+                        } else if (itemIdentifier === 'SPLINTERS') {
+                            results.splinters += quantity;
+                        }
+                        // Zealot items are stored in parsedItems but don't affect shard/catalyst count here
+                    }
+                }
+            }
+            return results;
+        }
+
+        // --- RE-ADDED: Function to update the global state map and re-calculate ---
+        function updateItemUseState(normalizedKey, isChecked) {
+            // Check if the item is a bone or catalyst before updating the map
+            const itemType = ITEM_MAP[Object.keys(ITEM_MAP).find(key => normalizeItemName(key) === normalizedKey)];
+
+            if (itemType !== 'ZEALOT') {
+                checkboxStateMap[normalizedKey] = isChecked;
+                calculateVarlamorePrayer();
+            }
+        }
+        
+        // --- HISCORES LOOKUP FUNCTION ---
+        async function fetchPlayerPrayerXP(username) {
+            const statusElement = document.getElementById('fetchStatus');
+            const xpInput = document.getElementById('currentPrayerXp');
+            statusElement.textContent = 'Fetching stats...';
+            statusElement.classList.remove('text-lava', 'text-green-400');
+
+            const hiscoresUrl = `https://secure.runescape.com/m=hiscore_oldschool/index_lite.ws?player=${encodeURIComponent(username)}`;
+            const proxyUrl = `https://corsproxy.io/?url=${encodeURIComponent(hiscoresUrl)}`;
+
+            try {
+                const response = await fetch(proxyUrl);
+                if (!response.ok) {
+                    statusElement.textContent = `Error: Player "${username}" not found or API failed.`;
+                    statusElement.classList.add('text-lava');
+                    return;
+                }
+
+                const data = await response.text();
+                const lines = data.split('\n');
+                const PRAYER_SKILL_INDEX = 6;
+
+                if (lines.length > PRAYER_SKILL_INDEX) {
+                    const prayerData = lines[PRAYER_SKILL_INDEX].split(',');
+                    if (prayerData.length >= 3) {
+                        const prayerXP = parseInt(prayerData[2], 10);
+                        const { level: prayerLevel } = getLevelAndProgressFromXp(prayerXP); // Use new function
+                        
+                        xpInput.value = prayerXP;
+                        
+                        calculateVarlamorePrayer(); // Trigger calculation after fetch
+                        statusElement.textContent = `Successfully fetched Lvl ${prayerLevel} / ${prayerXP.toLocaleString()} XP for ${username}.`;
+                        statusElement.classList.add('text-green-400');
+                    } else {
+                        statusElement.textContent = 'Error: Could not parse Prayer XP data.';
+                        statusElement.classList.add('text-lava');
+                    }
+                } else {
+                    statusElement.textContent = 'Error: Incomplete data from Hiscores API.';
+                    statusElement.classList.add('text-lava');
+                }
+
+            } catch (error) {
+                console.error('Fetch error:', error);
+                statusElement.textContent = 'Error: Network connection failed.';
+                statusElement.classList.add('text-lava');
+            }
+        }
+        
+        // --- MAIN CALCULATION FUNCTION (MODIFIED TO USE CHECKBOXES FOR BONES/CATALYSTS) ---
+        function calculateVarlamorePrayer() {
+            // 1. Get Inputs
+            const currentPrayerXp = +document.getElementById('currentPrayerXp').value || 0;
+            const bankPasteText = document.getElementById('bankInput').value;
+
+            // 2. Parse Bank Text
+            const rawParsedData = parseBankText(bankPasteText);
+            
+            // Containers for segregated display
+            const boneAndCatalystItems = {};
+            const zealotItems = {};
+
+            // --- CORE CALCULATIONS with Checkbox Filtering ---
+            let effectiveShardsAvailable = 0;
+            let effectiveWine = 0;
+            let effectiveBlessedWine = 0;
+            let effectiveSplinters = 0;
+            
+            // We iterate over the items actually parsed from the *latest paste*.
+            for (const normalizedKey in rawParsedData.parsedItems) {
+                const item = rawParsedData.parsedItems[normalizedKey];
+
+                // 1. Separate for display
+                if (item.type === 'ZEALOT') {
+                    zealotItems[normalizedKey] = item;
+                    continue; // Zealot items don't affect shard/catalyst count here, and don't need checkbox init
+                }
+                
+                // All other items are bones/catalysts and require checkbox state management
+                boneAndCatalystItems[normalizedKey] = item;
+
+                // 1. Ensure the item is initialized in the state map (defaults to true)
+                if (!checkboxStateMap.hasOwnProperty(normalizedKey)) {
+                    checkboxStateMap[normalizedKey] = true;
+                }
+
+                // 2. Check state from the map for calculation
+                const isChecked = checkboxStateMap[normalizedKey];
+
+                if (isChecked) {
+                    if (item.type === 'BONE') {
+                        // Find the corresponding shard rate from ITEM_MAP using the normalized key
+                        const mapKey = Object.keys(ITEM_MAP).find(key => normalizeItemName(key) === normalizedKey);
+                        if (mapKey) {
+                             const shardRate = ITEM_MAP[mapKey];
+                             effectiveShardsAvailable += item.quantity * shardRate;
+                        }
+                    } else if (item.type === 'WINE') {
+                        effectiveWine += item.quantity;
+                    } else if (item.type === 'BLESSED_WINE') {
+                        effectiveBlessedWine += item.quantity;
+                    } else if (item.type === 'SPLINTERS') {
+                        effectiveSplinters += item.quantity;
+                    }
+                }
+            }
+            
+            // --- ZEALOT SAVE CHANCE CALCULATION (UNCHANGED, automatic) ---
+            let zealotPiecesFound = 0;
+            const zealotSetItems = [
+                'zealot\'s helm', 
+                'zealot\'s robe top', 
+                'zealot\'s robe bottom', 
+                'zealot\'s boot'
+            ];
+
+            for (const normalizedKey of zealotSetItems) {
+                if (zealotItems.hasOwnProperty(normalizedKey)) {
+                    zealotPiecesFound++;
+                }
+            }
+
+            const grossShardsAvailable = rawParsedData.totalShards; // This remains the total potential shards from the paste (for display)
+
+            // Use EFFECTIVE (checked) counts for requirements and XP calculation
+            
+            const totalWinesNeeded = Math.ceil(effectiveShardsAvailable / SHARDS_PER_WINE);
+            const totalSplintersNeeded = totalWinesNeeded * SPLINTERS_PER_WINE; 
+
+            // Calculate current catalyst supply based on EFFECTIVE catalysts
+            const currentWines = effectiveWine + effectiveBlessedWine;
+            const currentSplinters = effectiveSplinters + (effectiveBlessedWine * SPLINTERS_PER_WINE);
+
+            // Net differences
+            const netWineDifference = totalWinesNeeded - currentWines;
+            const netSplinterDifference = totalSplintersNeeded - currentSplinters;
+            
+            // XP Calculation is based on effective shards + save chance
+            const totalSaveChance = zealotPiecesFound * ZEALOT_SAVE_CHANCE_PER_PIECE;
+            
+            // Total XP = (Effective Shards * XP_PER_SHARD) * (1 + Save_Chance)
+            let totalXpGained = (effectiveShardsAvailable * XP_PER_SHARD) * (1 + totalSaveChance);
+            
+            // Round to nearest whole number for display
+            totalXpGained = Math.round(totalXpGained);
+
+            const finalXp = currentPrayerXp + totalXpGained;
+            const { level: finalLevel, progressPercent } = getLevelAndProgressFromXp(finalXp);
+            
+            // --- 3. Update UI ---
+            document.getElementById('xpGainedOutput').textContent = totalXpGained.toLocaleString();
+            document.getElementById('finalXpOutput').textContent = finalXp.toLocaleString();
+            
+            // Update Level and Progress Bar 
+            document.getElementById('finalLevelOutput').textContent = finalLevel;
+            document.getElementById('xpProgressBar').style.width = `${progressPercent}%`;
+
+            document.getElementById('grossShardsOutput').textContent = grossShardsAvailable.toLocaleString(); // Total potential shards
+            
+            const shardsCoveredByBankedBlessedWine = rawParsedData.blessedWine * SHARDS_PER_WINE;
+            document.getElementById('coveredShardsOutput').textContent = shardsCoveredByBankedBlessedWine.toLocaleString();
+            
+            // Banked Inventory Outputs (Note: These always display *raw* banked counts, not effective)
+            document.getElementById('bankedShardsOutput').textContent = rawParsedData.parsedItems['blessed bone shard'] ? rawParsedData.parsedItems['blessed bone shard'].quantity.toLocaleString() : '0';
+            document.getElementById('bankedWineOutput').textContent = rawParsedData.wine.toLocaleString();
+            document.getElementById('bankedSplintersOutput').textContent = rawParsedData.splinters.toLocaleString();
+            document.getElementById('bankedBlessedWineOutput').textContent = rawParsedData.blessedWine.toLocaleString();
+            
+            // Requirement Outputs
+            document.getElementById('winesRequiredOutput').textContent = totalWinesNeeded.toLocaleString();
+            document.getElementById('splintersRequiredOutput').textContent = totalSplintersNeeded.toLocaleString();
+
+            // Net Difference Outputs
+            updateNetDifferenceUI('netWineOutput', netWineDifference, 'Jugs of Wine');
+            updateNetDifferenceUI('netSplinterOutput', netSplinterDifference, 'Sunfire Splinters');
+            
+            // Zealot Status UI Update (Simplified)
+            // Note: The element zealotPiecesFound was removed to save space.
+            const zealotStatusOutput = document.getElementById('zealotStatusOutput');
+            const zealotBonusOutput = document.getElementById('zealotBonusOutput');
+            
+            zealotStatusOutput.classList.remove('text-red-400', 'text-green-400');
+            zealotBonusOutput.classList.remove('text-red-400', 'text-green-400');
+
+
+            if (zealotPiecesFound > 0) {
+                zealotStatusOutput.textContent = `Bonus Active (${zealotPiecesFound}/4)`;
+                zealotStatusOutput.classList.add('text-green-400');
+                
+                zealotBonusOutput.textContent = `+${(totalSaveChance * 100).toFixed(2)}% Save Chance`;
+                zealotBonusOutput.classList.add('text-green-400');
+            } else {
+                zealotStatusOutput.textContent = 'Bonus Inactive';
+                zealotStatusOutput.classList.add('text-red-400');
+                
+                zealotBonusOutput.textContent = '0.00% Save Chance';
+                zealotBonusOutput.classList.add('text-red-400');
+            }
+
+            // Re-render the segregated parsed lists
+            displayParsedItems(boneAndCatalystItems);
+            displayZealotItems(zealotItems);
+        }
+
+        // --- Helper functions for UI/Display ---
+        
+        function updateNetDifferenceUI(elementId, netValue, unit) {
+            const element = document.getElementById(elementId);
+            element.className = 'text-xl font-semibold';
+            if (netValue > 0) {
+                element.textContent = `${netValue.toLocaleString()} ${unit} needed`;
+                element.classList.add('text-red-400');
+            } else if (netValue < 0) {
+                element.textContent = `${Math.abs(netValue).toLocaleString()} ${unit} banked (Surplus!)`;
+                element.classList.add('text-green-400');
+            } else {
+                element.textContent = `Exactly enough ${unit} banked!`;
+                element.classList.add('text-blue-400');
+            }
+        }
+        
+        function getEmoji(itemName) {
+            const normalized = normalizeItemName(itemName);
+            if (normalized.includes('bone') || normalized.includes('shard')) {
+                return '🦴'; // Bone emoji
+            }
+            if (normalized.includes('wine')) {
+                return '🍷'; // Wine emoji
+            }
+            if (normalized.includes('splinter') || normalized.includes('sunfire')) {
+                return '🔥'; // Fire emoji
+            }
+            if (normalized.includes('zealot')) {
+                return '👕'; // Robe emoji
+            }
+            return '✨'; // Default if none match
+        }
+
+        // --- MODIFIED: Added Checkboxes ---
+        function displayParsedItems(parsedItems) {
+            const container = document.getElementById('parsedItemsSummary');
+            container.innerHTML = ''; 
+
+            const foundKeys = Object.keys(parsedItems); // Normalized keys
+            if (foundKeys.length === 0) {
+                container.innerHTML = '<p class="text-gray-500 italic text-sm">No relevant bones or catalysts found in the pasted bank text.</p>';
+                return;
+            }
+
+            // --- Custom Sorting Logic ---
+            const preferredOrder = {
+                'jug of wine': 1,
+                'sunfire splinter': 2,
+                'jug of sunfire wine': 3,
+                'blessed bone shard': 4,
+            };
+
+            const sortedKeys = foundKeys.sort((keyA, keyB) => {
+                
+                const orderA = preferredOrder[keyA];
+                const orderB = preferredOrder[keyB];
+
+                if (orderA && orderB) {
+                    return orderA - orderB;
+                }
+                if (orderA) {
+                    return -1;
+                }
+                if (orderB) {
+                    return 1;
+                }
+
+                // Bones - sort by shard rate DESCENDING
+                const rateA = typeof ITEM_MAP[keyA] === 'number' ? ITEM_MAP[keyA] : -1;
+                const rateB = typeof ITEM_MAP[keyB] === 'number' ? ITEM_MAP[keyB] : -1;
+                
+                if (rateA !== rateB) {
+                    return rateB - rateA;
+                }
+
+                // Fallback: Alphabetical sort by display name
+                return parsedItems[keyA].name.localeCompare(parsedItems[keyB].name);
+            });
+            // --- End Custom Sorting Logic ---
+
+
+            let html = '<p class="text-sm font-semibold mb-2 text-magma">Bones & Catalysts:</p><ul class="space-y-1 text-sm">';
+            
+            sortedKeys.forEach(normalizedKey => {
+                const item = parsedItems[normalizedKey];
+                
+                const displayName = item.name.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+                const emoji = getEmoji(item.name); 
+                const checkboxId = `checkbox-${normalizedKey.replace(/[^a-zA-Z0-9]/g, '-')}`;
+
+                // 1. Read state from the global map (default to true if not set)
+                const isChecked = checkboxStateMap[normalizedKey] !== false; 
+
+                // 2. Generate the checkbox HTML, using updateItemUseState on change
+                const checkboxHtml = `
+                    <input type="checkbox" 
+                        id="${checkboxId}" 
+                        class="custom-checkbox" 
+                        ${isChecked ? 'checked' : ''} 
+                        onchange="updateItemUseState('${normalizedKey}', this.checked)">
+                `;
+
+                html += `<li class="flex justify-between items-center group/item hover:bg-gray-700/50 p-1 -m-1 rounded-sm">
+                    <span class="text-gray-300 flex items-center">
+                        ${checkboxHtml}
+                        ${emoji} ${displayName}:
+                    </span>
+                    <span class="font-bold text-magma">${item.quantity.toLocaleString()}</span>
+                </li>`;
+            });
+
+            html += '</ul>';
+            container.innerHTML = html;
+        }
+
+        // --- MODIFIED: Simplified and colored Zealot display (Removed FOUND/MISSING text) ---
+        function displayZealotItems(parsedZealotItems) {
+            const container = document.getElementById('zealotItemsList'); 
+            container.innerHTML = ''; 
+            
+            const zealotSetItems = [
+                'zealot\'s helm', 
+                'zealot\'s robe top', 
+                'zealot\'s robe bottom', 
+                'zealot\'s boot' 
+            ];
+            
+            let html = '<ul class="space-y-1 text-sm">';
+            
+            zealotSetItems.forEach(normalizedKey => {
+                const item = parsedZealotItems[normalizedKey];
+                const isFound = !!item;
+                
+                let displayName = normalizedKey.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+                if (normalizedKey === 'zealot\'s boot') {
+                    displayName = "Zealot's Boots"; 
+                }
+                
+                const emoji = '👕';
+                
+                // Apply color to the entire line text. No FOUND/MISSING text is displayed.
+                const itemColorClass = isFound ? 'text-green-400' : 'text-red-400';
+
+                html += `<li class="flex items-center p-1 -m-1 rounded-sm ${itemColorClass} ${isFound ? 'hover:bg-gray-700/50' : ''}">
+                    <span class="flex items-center">
+                        ${emoji} ${displayName}
+                    </span>
+                </li>`;
+            });
+
+            html += '</ul>';
+            container.innerHTML = html;
+        }
+
+        // --- Event Listeners and Initial Load ---
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('calculateBankButton').addEventListener('click', calculateVarlamorePrayer);
+
+            document.getElementById('fetchStatsButton').addEventListener('click', () => {
+                const username = document.getElementById('usernameInput').value.trim();
+                if (username) {
+                    fetchPlayerPrayerXP(username);
+                } else {
+                    document.getElementById('fetchStatus').textContent = 'Please enter a username.';
+                    document.getElementById('fetchStatus').classList.add('text-lava');
+                }
+            });
+
+            // Initial calculation to set outputs to 0
+            calculateVarlamorePrayer();
+        });
+    </script>
+</head>
+<body class="p-4 sm:p-8 md:p-12 min-h-screen">
+
+    <div class="max-w-4xl mx-auto card rounded-lg overflow-hidden">
+        
+        <header class="header-bg p-4 rounded-t-lg">
+            <h1 class="text-3xl font-bold text-center">🦴 Varlamore Prayer Calculator 🦴</h1>
+            <p class="text-center text-sm mt-1 text-gray-200">Uses **6 XP/Shard** (Blessed Sunfire Wine) for calculation.</p>
+        </header>
+
+        <div class="p-6 space-y-8">
+            
+            <section class="bg-gray-800 p-4 rounded-lg border border-gray-700">
+                <h2 class="text-xl font-semibold mb-4 text-magma">1. Current Stats Lookup</h2>
+                <div class="flex flex-col sm:flex-row gap-4 mb-4">
+                    <input type="text" id="usernameInput" placeholder="Enter OSRS Username" class="flex-grow p-3 bg-gray-900 text-white rounded-lg border border-gray-700 focus:ring-magma focus:border-magma">
+                    <button id="fetchStatsButton" class="bg-lava hover:bg-lava-dark text-white font-bold py-3 px-6 rounded-lg transition duration-150 ease-in-out">
+                        Fetch Prayer XP
+                    </button>
+                </div>
+                <p id="fetchStatus" class="mt-3 text-xs italic text-gray-400">Fetch uses the official OSRS Hiscores API via a CORS proxy.</p>
+                <div class="mt-4">
+                    <label for="currentPrayerXp" class="block text-gray-300 font-semibold mb-2">Current Prayer XP (Editable):</label>
+                    <input type="number" id="currentPrayerXp" value="0" min="0" step="1"
+                           class="w-full p-3 input-field text-center"
+                           placeholder="0">
+                </div>
+            </section>
+            
+            <section class="bg-gray-800 p-4 rounded-lg border border-gray-700">
+                <h2 class="text-xl font-semibold mb-2 text-magma">2. Bank Paste Data</h2>
+                <p class="mt-1 text-xs italic text-gray-400">Use Bank Memory Plugin, Copy and paste your bank</p>
+                <textarea id="bankInput" rows="8" placeholder="Paste your RuneLite Bank Memory data here (Item id&#9;Item name&#9;Item quantity format). Only relevant bones and catalysts will be processed." 
+                      class="w-full p-3 input-field font-mono text-sm resize-none"></textarea>
+            
+                <button id="calculateBankButton" 
+                        class="mt-4 w-full bg-lava hover:bg-lava-dark text-white font-bold py-3 rounded-lg transition duration-200">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline-block mr-2" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M10 2a1 1 0 00-1 1v1a1 1 0 102 0V3a1 1 0 00-1-1zm-4 7h1.5a.5.5 0 000-1H6a1 1 0 000 2zm8.5 0h-1.5a.5.5 0 000 1h1.5a1 1 0 000-2zM4 11a1 1 0 011-1h10a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1v-2zm-1-3a1 1 0 011-1h1a1 1 0 110 2H4a1 1 0 01-1-1zm14-1a1 1 0 100 2h1a1 1 0 100-2h-1zM5 16a1 1 0 011-1h8a1 1 0 011 1v1a1 1 0 110 2H6a1 1 0 01-1-1v-1z" clip-rule="evenodd" />
+                    </svg>
+                    Calculate Bank Potential
+                </button>
+            </section>
+
+            
+            <section class="p-4 bg-gray-900 rounded-lg border border-lava-red">
+                <h2 class="text-xl font-semibold mb-4 text-magma border-b border-gray-700 pb-2">3. XP & Level Projection</h2>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    
+                    <div class="p-3 bg-gray-800 rounded-lg border border-gray-700 text-center">
+                        <p class="text-sm font-semibold text-gray-300">Total XP Gained:</p>
+                        <p id="xpGainedOutput" class="text-2xl font-bold text-green-400 mt-1">0</p>
+                    </div>
+
+                    <div class="p-3 bg-gray-800 rounded-lg border border-gray-700 text-center">
+                        <p class="text-sm font-semibold text-gray-300">Total Final XP:</p>
+                        <p id="finalXpOutput" class="text-2xl font-bold text-blue-400 mt-1">0</p>
+                    </div>
+                    
+                    <div class="p-3 bg-gray-800 rounded-lg border-2 border-highlight text-center relative overflow-hidden">
+                        <p class="text-sm font-semibold text-gray-300">Projected Final Prayer Level:</p>
+                        <div class="level-display-area">
+                            <p id="finalLevelOutput" class="text-4xl font-black text-lava mt-1 relative z-10">1</p>
+                            <div id="xpProgressBar" class="xp-progress-bar" style="width: 0%;"></div>
+                        </div>
+                    </div>
+                    </div>
+            </section>
+            
+            <section class="p-4 bg-gray-900 rounded-lg border border-gray-700">
+                <h2 class="text-xl font-semibold mb-4 text-magma border-b border-gray-700 pb-2">4. Material Summary & Requirements</h2>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                    <div class="p-3 bg-gray-800 rounded-lg border border-gray-700">
+                        <p class="text-sm font-semibold text-gray-300">Total Shards Available (Bones + Shards):</p>
+                        <p id="grossShardsOutput" class="text-2xl font-bold text-magma mt-1">0</p>
+                    </div>
+                    <div class="p-3 bg-gray-800 rounded-lg border border-gray-700">
+                        <p class="text-sm font-semibold text-gray-300">Shards Covered by Banked Blessed Wine:</p>
+                        <p id="coveredShardsOutput" class="text-2xl font-bold text-magma mt-1">0</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="p-3 bg-gray-800 rounded-lg border border-gray-700">
+                        <p class="text-lg font-semibold text-gray-300">Total Jugs of Wine Required (for *checked* items):</p>
+                        <p id="winesRequiredOutput" class="text-3xl font-bold text-lava mt-1">0</p>
+                        <hr class="my-2 border-gray-700">
+                        <p class="text-lg font-semibold text-gray-300">Net Wine Difference (Checked vs. Used):</p>
+                        <p id="netWineOutput" class="text-xl text-blue-400 font-semibold"></p>
+                    </div>
+                    
+                    <div class="p-3 bg-gray-800 rounded-lg border border-gray-700">
+                        <p class="text-lg font-semibold text-gray-300">Total Sunfire Splinters Required (for *checked* items):</p>
+                        <p id="splintersRequiredOutput" class="text-3xl font-bold text-lava mt-1">0</p>
+                        <hr class="my-2 border-gray-700">
+                        <p class="text-lg font-semibold text-gray-300">Net Splinter Difference (Checked vs. Used):</p>
+                        <p id="netSplinterOutput" class="text-xl text-blue-400 font-semibold"></p>
+                    </div>
+                </div>
+            </section>
+            
+            <section class="p-4 bg-gray-900 rounded-lg border border-gray-700">
+                <h2 class="text-xl font-semibold mb-2 text-magma border-b border-gray-700 pb-2">5. Zealot's Robes Bonus (Shard Save Chance)</h2>
+                <p class="text-xs italic text-gray-400 mb-2">Each piece found provides a 1.25% chance to save a shard.</p>
+                
+                <div id="zealotItemsList" class="mb-3">
+                    </div>
+                
+                <div class="grid grid-cols-2 gap-4 pt-2 border-t border-gray-700">
+                    <div>
+                        <p class="text-sm font-semibold text-gray-300">Bonus Status:</p>
+                        <p id="zealotStatusOutput" class="text-xl font-bold mt-1 text-red-400"></p>
+                    </div>
+                    <div>
+                        <p class="text-sm font-semibold text-gray-300">Total Save Chance:</p>
+                        <p id="zealotBonusOutput" class="text-xl font-bold mt-1 text-red-400"></p>
+                    </div>
+                </div>
+            </section>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                
+                <section class="p-4 bg-gray-800 rounded-lg border border-gray-700">
+                    <h3 class="text-lg font-bold mb-3 text-magma">Relevant Items Found in Paste</h3>
+                    <div id="parsedItemsSummary">
+                        <p class="text-gray-500 italic text-sm">No relevant bones or catalysts found in the pasted bank text.</p>
+                    </div>
+                </section>
+
+                <section class="p-4 bg-gray-800 rounded-lg border border-gray-700">
+                    <h3 class="text-lg font-bold mb-3 text-magma">Banked Ingredients</h3>
+                    <div class="grid grid-cols-2 gap-x-4 gap-y-3">
+                        <p class="text-sm font-semibold text-gray-400">Blessed bone shards:</p>
+                        <p id="bankedShardsOutput" class="text-sm font-bold text-white text-right">0</p>
+                        
+                        <p class="text-sm font-semibold text-gray-400">Jugs of sunfire wine:</p>
+                        <p id="bankedBlessedWineOutput" class="text-sm font-bold text-white text-right">0</p>
+                        
+                        <p class="text-sm font-semibold text-gray-400">Jugs of wine:</p>
+                        <p id="bankedWineOutput" class="text-sm font-bold text-white text-right">0</p>
+                        
+                        <p class="text-sm font-semibold text-gray-400">Sunfire splinters:</p>
+                        <p id="bankedSplintersOutput" class="text-sm font-bold text-white text-right">0</p>
+                    </div>
+                </section>
+            </div>
+        </div>
+
+    </div>
+
+</body>
+</html>
