@@ -10,7 +10,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         /* Custom TzHaar/Jad-inspired color palette and font */
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900;display=swap');
         
         :root {
             --color-rock: #1c1917;
@@ -120,9 +120,49 @@
              opacity: 0.4;
              cursor: not-allowed;
         }
+        
+        /* Styles for Numpad buttons */
+        .numpad-button {
+            padding: 12px;
+            font-size: 1.25rem;
+            font-weight: 700;
+            background-color: #2b2927;
+            border: 1px solid #4f4d4a;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.1s, border-color 0.1s;
+        }
+        .numpad-button:hover {
+            background-color: #4f4d4a;
+            border-color: var(--color-magma-yellow);
+        }
+        .numpad-button.clear {
+            background-color: var(--color-lava-red);
+            color: white;
+        }
+        .numpad-button.clear:hover {
+            background-color: #8c0000;
+        }
+        .numpad-display {
+             background-color: #2b2927;
+             border: 1px solid #4f4d4a;
+             border-radius: 4px;
+             min-height: 52px;
+             display: flex;
+             align-items: center;
+             justify-content: center;
+        }
+        
+        /* New Style for Goal Requirement Text */
+        .requirement-text {
+            font-size: 0.75rem; /* text-xs */
+            margin-top: 0.25rem; /* mt-1 */
+            font-weight: 500;
+        }
     </style>
     <script>
         // --- ABSOLUTELY CORRECT OSRS XP Table (100 values: XP for level 1 to max XP for level 99) ---
+        // Array of 100 values: XP needed to *start* each level (index 0 to 98) and the max XP cap (index 99).
         const OSRS_99_XP_TABLE = [
             0, 83, 174, 276, 388, 512, 650, 801, 969, 1154, 1358, 1584, 1833, 2107, 2411, 2746, 3115, 3523, 3973, 
             4470, 5018, 5624, 6291, 7028, 7842, 8740, 9730, 10824, 12031, 13363, 14833, 16456, 18247, 20224, 22406, 
@@ -130,8 +170,10 @@
             113320, 125503, 138980, 153856, 170247, 188292, 208169, 230075, 254238, 280869, 310190, 342438, 377808, 
             416598, 459137, 505753, 556872, 612983, 674579, 742168, 816365, 897791, 987169, 1085794, 1194998, 1316094, 
             1450842, 1601053, 1768688, 1955776, 2164868, 2398573, 2660025, 2952084, 3277974, 3641680, 4047719, 4501986, 
-            5010620, 5580590, 6219890, 6937984, 7745771, 8654929, 9679659, 10834316, 12133596, 13034431 // Max XP for 99
+            5010620, 5580590, 6219890, 6937984, 7745771, 8654929, 9679659, 10834316, 12133596, 13034431
         ];
+        // Note: For goal calculation, we now use the XP for the level *index* (1 to 99)
+        const MAX_99_XP = 13034431;
 
         // Constants for Conversion and XP
         const SHARDS_PER_WINE = 400;
@@ -158,9 +200,17 @@
             'zealot\'s boot': 'ZEALOT', // 'boots' is singularized to 'boot' by normalizeItemName
         };
         
-        // --- RE-ADDED: Global map to persist checkbox status for BONES/CATALYSTS ---
+        // --- Global State ---
         let checkboxStateMap = {};
+        let currentTargetLevelString = ''; 
         
+        // --- NEW Global Effective Materials for Goal Comparison (QoL) ---
+        let effectiveShardsAvailable = 0;
+        let effectiveWine = 0;
+        let effectiveSplinters = 0;
+        let effectiveBlessedWine = 0;
+        // -----------------------------------------------------------------
+
         /**
          * Finds the Prayer level for a given amount of XP and calculates progress percentage.
          * Returns an object { level, progressPercent }.
@@ -168,8 +218,9 @@
         function getLevelAndProgressFromXp(xp) {
             let level = 1;
             let xpForLevelStart = 0;
+            // The XP to start the *next* level is needed for progress calculation.
             let xpForNextLevel = OSRS_99_XP_TABLE[1]; 
-            const maxLevelIndex = OSRS_99_XP_TABLE.length - 1; // 99 (XP needed to finish 99)
+            const maxLevelIndex = 99; // Index of Max XP is 99
 
             // Find the current level (Lvl L starts at OSRS_99_XP_TABLE[L-1])
             for (let i = 0; i < maxLevelIndex; i++) {
@@ -178,10 +229,11 @@
                     xpForLevelStart = OSRS_99_XP_TABLE[i];
                     
                     if (level === 99) {
-                        xpForNextLevel = OSRS_99_XP_TABLE[maxLevelIndex]; // 13,034,431
+                        xpForNextLevel = MAX_99_XP; // 13,034,431 is the max XP
                         break; 
                     }
                     
+                    // XP to start the next level is at the current index + 1
                     xpForNextLevel = OSRS_99_XP_TABLE[i + 1];
                 } else {
                     break;
@@ -300,10 +352,23 @@
             return results;
         }
 
-        // --- RE-ADDED: Function to update the global state map and re-calculate ---
+        /**
+         * Finds the key in ITEM_MAP corresponding to a normalized name.
+         */
+        function findMapKeyByNormalizedName(normalizedName) {
+            for (const key in ITEM_MAP) {
+                if (normalizeItemName(key) === normalizedName) {
+                    return key;
+                }
+            }
+            return null;
+        }
+
+        // --- Function to update the global state map and re-calculate ---
         function updateItemUseState(normalizedKey, isChecked) {
             // Check if the item is a bone or catalyst before updating the map
-            const itemType = ITEM_MAP[Object.keys(ITEM_MAP).find(key => normalizeItemName(key) === normalizedKey)];
+            const mapKey = findMapKeyByNormalizedName(normalizedKey);
+            const itemType = mapKey ? ITEM_MAP[mapKey] : null;
 
             if (itemType !== 'ZEALOT') {
                 checkboxStateMap[normalizedKey] = isChecked;
@@ -360,12 +425,154 @@
             }
         }
         
-        // --- MAIN CALCULATION FUNCTION (MODIFIED TO USE CHECKBOXES FOR BONES/CATALYSTS) ---
+        // --- NUMPAD LOGIC ---
+        function updateTargetLevel(value) {
+            let newString = currentTargetLevelString + value;
+            
+            // 1. Prevent multiple leading zeros (e.g., if current is "0" and user presses "0")
+            if (newString.length > 1 && newString.startsWith('0')) {
+                newString = newString.slice(1);
+            }
+            
+            // 2. Handle single '0' press on blank input (since it doesn't lead to a valid 2-99 number)
+            if (newString.length === 1 && newString === '0') {
+                currentTargetLevelString = ''; 
+                document.getElementById('targetLevelDisplay').textContent = '';
+                calculateGoalRequirements();
+                return;
+            }
+
+            // Update the string state
+            currentTargetLevelString = newString;
+            
+            let newLevel = parseInt(newString, 10);
+            
+            // 3. Clamp the value to 99
+            if (newLevel > 99) {
+                newLevel = 99;
+                currentTargetLevelString = '99';
+            }
+            
+            // 4. Update display and trigger goal calculation
+            document.getElementById('targetLevelDisplay').textContent = currentTargetLevelString;
+            calculateGoalRequirements();
+        }
+
+
+        function clearTargetLevel() {
+            currentTargetLevelString = '';
+            document.getElementById('targetLevelDisplay').textContent = '';
+            calculateGoalRequirements();
+        }
+        // --- END NUMPAD LOGIC ---
+        
+        // --- NEW QOL UI UPDATE FUNCTION ---
+        function updateGoalRequirementUI(idPrefix, requiredAmount, availableAmount, unitName) {
+            const requiredElement = document.getElementById(`${idPrefix}Needed`);
+            const requiredTextElement = document.getElementById(`${idPrefix}NeededText`);
+            const difference = availableAmount - requiredAmount; // Positive means surplus, negative means deficit
+            
+            // Reset styles
+            requiredElement.classList.remove('text-red-400', 'text-green-400', 'text-blue-400');
+            requiredTextElement.classList.remove('text-red-400', 'text-green-400', 'text-blue-400');
+
+            // Set required amount
+            requiredElement.textContent = requiredAmount.toLocaleString();
+            
+            if (requiredAmount === 0) {
+                 // If no XP is needed, no materials are needed
+                requiredElement.classList.add('text-blue-400');
+                requiredTextElement.textContent = 'No materials needed.';
+                requiredTextElement.classList.add('text-blue-400');
+            } else if (difference >= 0) {
+                // Surplus or exact match
+                const surplus = difference.toLocaleString();
+                requiredElement.classList.add('text-green-400');
+                requiredTextElement.textContent = `Enough banked! ${surplus} Extra ${unitName}${difference !== 1 ? 's' : ''}.`;
+                requiredTextElement.classList.add('text-green-400');
+            } else {
+                // Deficit
+                const deficit = Math.abs(difference).toLocaleString();
+                requiredElement.classList.add('text-red-400');
+                requiredTextElement.textContent = `You need ${deficit} more ${unitName}${Math.abs(difference) !== 1 ? 's' : ''}.`;
+                requiredTextElement.classList.add('text-red-400');
+            }
+        }
+        // --- END QOL UI UPDATE FUNCTION ---
+
+
+        // --- FIXED: LVL GOAL CALCULATION FUNCTION ---
+        function calculateGoalRequirements() {
+            const currentPrayerXp = +document.getElementById('currentPrayerXp').value || 0;
+            // Get the value from the display. If blank, the string will be empty.
+            let targetLevel = parseInt(document.getElementById('targetLevelDisplay').textContent, 10); 
+            
+            // If display is blank/NaN/1, default to Level 2 as the minimum effective goal
+            if (isNaN(targetLevel) || targetLevel < 2) {
+                targetLevel = 2; // Minimum effective goal
+            }
+            
+            // Ensure target is between 2 and 99
+            if (targetLevel > 99) targetLevel = 99;
+            
+            let targetXp;
+            
+            if (targetLevel === 99) {
+                // If goal is 99, use the absolute max XP cap
+                targetXp = MAX_99_XP; 
+            } else {
+                // For any other level L, the XP needed to finish L is at index L
+                // OSRS_99_XP_TABLE is 0-indexed, so index L is XP to start L+1.
+                targetXp = OSRS_99_XP_TABLE[targetLevel]; 
+            }
+            
+            // If current XP is already past the target, no additional XP is needed
+            let xpNeeded = Math.max(0, targetXp - currentPrayerXp);
+
+            // Shards needed
+            const shardsNeeded = Math.ceil(xpNeeded / XP_PER_SHARD);
+            
+            // Calculate Blessed Sunfire Wine requirements (1 BSW = 400 Shards)
+            const sunfireWineNeeded = Math.ceil(shardsNeeded / SHARDS_PER_WINE);
+            
+            // Calculate components for BSW
+            const wineNeeded = sunfireWineNeeded;
+            const splintersNeeded = sunfireWineNeeded * SPLINTERS_PER_WINE;
+
+            // Update UI (using BSW total)
+            const getSafeValue = (val) => isNaN(val) ? 0 : val.toLocaleString();
+            
+            // Update the requirements in Section 4, applying QoL color/text changes
+            // 1. Bone Shards
+            updateGoalRequirementUI('goalShards', shardsNeeded, effectiveShardsAvailable, 'Blessed Bone Shard');
+            
+            // 2. Blessed Sunfire Wine (We compare BSW needed against *total wines available* not just BSW)
+            // effectiveWine + effectiveBlessedWine is the total number of wines we have as components.
+            const totalWinesAvailable = effectiveWine + effectiveBlessedWine;
+            updateGoalRequirementUI('goalBlessedWine', sunfireWineNeeded, totalWinesAvailable, 'Jug of Wine');
+
+            // 3. Jugs of Wine
+            // effectiveWine + effectiveBlessedWine is the total number of jugs of wine we have as components.
+            updateGoalRequirementUI('goalWine', wineNeeded, totalWinesAvailable, 'Jug of Wine');
+
+            // 4. Sunfire Splinters
+            // effectiveSplinters + (effectiveBlessedWine * SPLINTERS_PER_WINE) is the total number of splinters we have as components.
+            const totalSplintersAvailable = effectiveSplinters + (effectiveBlessedWine * SPLINTERS_PER_WINE);
+            updateGoalRequirementUI('goalSplinters', splintersNeeded, totalSplintersAvailable, 'Sunfire Splinter');
+        }
+        
+        // --- MAIN CALCULATION FUNCTION ---
         function calculateVarlamorePrayer() {
             // 1. Get Inputs
             const currentPrayerXp = +document.getElementById('currentPrayerXp').value || 0;
             const bankPasteText = document.getElementById('bankInput').value;
 
+            // Reset effective materials before parsing
+            effectiveShardsAvailable = 0;
+            effectiveWine = 0;
+            effectiveSplinters = 0;
+            effectiveBlessedWine = 0;
+            
             // 2. Parse Bank Text
             const rawParsedData = parseBankText(bankPasteText);
             
@@ -374,11 +581,12 @@
             const zealotItems = {};
 
             // --- CORE CALCULATIONS with Checkbox Filtering ---
-            let effectiveShardsAvailable = 0;
-            let effectiveWine = 0;
-            let effectiveBlessedWine = 0;
-            let effectiveSplinters = 0;
-            
+            // Recalculate and update the global effective materials
+            let tempEffectiveShardsAvailable = 0;
+            let tempEffectiveWine = 0;
+            let tempEffectiveBlessedWine = 0;
+            let tempEffectiveSplinters = 0;
+
             // We iterate over the items actually parsed from the *latest paste*.
             for (const normalizedKey in rawParsedData.parsedItems) {
                 const item = rawParsedData.parsedItems[normalizedKey];
@@ -403,21 +611,27 @@
                 if (isChecked) {
                     if (item.type === 'BONE') {
                         // Find the corresponding shard rate from ITEM_MAP using the normalized key
-                        const mapKey = Object.keys(ITEM_MAP).find(key => normalizeItemName(key) === normalizedKey);
+                        const mapKey = findMapKeyByNormalizedName(normalizedKey);
                         if (mapKey) {
                              const shardRate = ITEM_MAP[mapKey];
-                             effectiveShardsAvailable += item.quantity * shardRate;
+                             tempEffectiveShardsAvailable += item.quantity * shardRate;
                         }
                     } else if (item.type === 'WINE') {
-                        effectiveWine += item.quantity;
+                        tempEffectiveWine += item.quantity;
                     } else if (item.type === 'BLESSED_WINE') {
-                        effectiveBlessedWine += item.quantity;
+                        tempEffectiveBlessedWine += item.quantity;
                     } else if (item.type === 'SPLINTERS') {
-                        effectiveSplinters += item.quantity;
+                        tempEffectiveSplinters += item.quantity;
                     }
                 }
             }
             
+            // Set the global effective materials for goal comparison
+            effectiveShardsAvailable = tempEffectiveShardsAvailable;
+            effectiveWine = tempEffectiveWine;
+            effectiveBlessedWine = tempEffectiveBlessedWine;
+            effectiveSplinters = tempEffectiveSplinters;
+
             // --- ZEALOT SAVE CHANCE CALCULATION (UNCHANGED, automatic) ---
             let zealotPiecesFound = 0;
             const zealotSetItems = [
@@ -479,16 +693,15 @@
             document.getElementById('bankedSplintersOutput').textContent = rawParsedData.splinters.toLocaleString();
             document.getElementById('bankedBlessedWineOutput').textContent = rawParsedData.blessedWine.toLocaleString();
             
-            // Requirement Outputs
+            // Requirement Outputs (Used in Section 5)
             document.getElementById('winesRequiredOutput').textContent = totalWinesNeeded.toLocaleString();
             document.getElementById('splintersRequiredOutput').textContent = totalSplintersNeeded.toLocaleString();
 
-            // Net Difference Outputs
+            // Net Difference Outputs (Used in Section 5)
             updateNetDifferenceUI('netWineOutput', netWineDifference, 'Jugs of Wine');
             updateNetDifferenceUI('netSplinterOutput', netSplinterDifference, 'Sunfire Splinters');
             
             // Zealot Status UI Update (Simplified)
-            // Note: The element zealotPiecesFound was removed to save space.
             const zealotStatusOutput = document.getElementById('zealotStatusOutput');
             const zealotBonusOutput = document.getElementById('zealotBonusOutput');
             
@@ -513,6 +726,9 @@
             // Re-render the segregated parsed lists
             displayParsedItems(boneAndCatalystItems);
             displayZealotItems(zealotItems);
+            
+            // Also update the Level Goal requirements whenever current XP or Bank/Checkboxes change
+            calculateGoalRequirements();
         }
 
         // --- Helper functions for UI/Display ---
@@ -584,8 +800,10 @@
                 }
 
                 // Bones - sort by shard rate DESCENDING
-                const rateA = typeof ITEM_MAP[keyA] === 'number' ? ITEM_MAP[keyA] : -1;
-                const rateB = typeof ITEM_MAP[keyB] === 'number' ? ITEM_MAP[keyB] : -1;
+                const mapKeyA = findMapKeyByNormalizedName(keyA);
+                const mapKeyB = findMapKeyByNormalizedName(keyB);
+                const rateA = mapKeyA && typeof ITEM_MAP[mapKeyA] === 'number' ? ITEM_MAP[mapKeyA] : -1;
+                const rateB = mapKeyB && typeof ITEM_MAP[mapKeyB] === 'number' ? ITEM_MAP[mapKeyB] : -1;
                 
                 if (rateA !== rateB) {
                     return rateB - rateA;
@@ -673,18 +891,26 @@
         // --- Event Listeners and Initial Load ---
         document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('calculateBankButton').addEventListener('click', calculateVarlamorePrayer);
-
+            
+            // --- FIX: Added the missing listener for the Fetch Stats Button (from previous fix) ---
             document.getElementById('fetchStatsButton').addEventListener('click', () => {
-                const username = document.getElementById('usernameInput').value.trim();
-                if (username) {
-                    fetchPlayerPrayerXP(username);
+                const username = document.getElementById('usernameInput').value;
+                if (username.trim()) {
+                    fetchPlayerPrayerXP(username.trim());
                 } else {
-                    document.getElementById('fetchStatus').textContent = 'Please enter a username.';
-                    document.getElementById('fetchStatus').classList.add('text-lava');
+                    const statusElement = document.getElementById('fetchStatus');
+                    statusElement.textContent = 'Error: Please enter an OSRS username.';
+                    statusElement.classList.remove('text-green-400');
+                    statusElement.classList.add('text-lava');
                 }
             });
+            // -----------------------------------------------------------------
 
-            // Initial calculation to set outputs to 0
+            // Listeners for manual XP change and Goal change
+            document.getElementById('currentPrayerXp').addEventListener('input', () => {
+                calculateVarlamorePrayer();
+            });
+            
             calculateVarlamorePrayer();
         });
     </script>
@@ -734,7 +960,7 @@
 
             
             <section class="p-4 bg-gray-900 rounded-lg border border-lava-red">
-                <h2 class="text-xl font-semibold mb-4 text-magma border-b border-gray-700 pb-2">3. XP & Level Projection</h2>
+                <h2 class="text-xl font-semibold mb-4 text-magma border-b border-gray-700 pb-2">3. Banked XP Projection</h2>
                 
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                     
@@ -759,7 +985,62 @@
             </section>
             
             <section class="p-4 bg-gray-900 rounded-lg border border-gray-700">
-                <h2 class="text-xl font-semibold mb-4 text-magma border-b border-gray-700 pb-2">4. Material Summary & Requirements</h2>
+                <h2 class="text-xl font-semibold mb-4 text-magma border-b border-gray-700 pb-2">4. Target LVL Goal Requirements</h2>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    
+                    <div>
+                        <label class="block text-gray-300 font-semibold mb-2">Desired Prayer Level Goal (2-99):</label>
+                        <div id="targetLevelDisplay" class="numpad-display text-4xl font-black text-lava mb-4"></div>
+
+                        <div class="grid grid-cols-3 gap-2 max-w-xs mx-auto">
+                            <button class="numpad-button" onclick="updateTargetLevel('1')">1</button>
+                            <button class="numpad-button" onclick="updateTargetLevel('2')">2</button>
+                            <button class="numpad-button" onclick="updateTargetLevel('3')">3</button>
+                            <button class="numpad-button" onclick="updateTargetLevel('4')">4</button>
+                            <button class="numpad-button" onclick="updateTargetLevel('5')">5</button>
+                            <button class="numpad-button" onclick="updateTargetLevel('6')">6</button>
+                            <button class="numpad-button" onclick="updateTargetLevel('7')">7</button>
+                            <button class="numpad-button" onclick="updateTargetLevel('8')">8</button>
+                            <button class="numpad-button" onclick="updateTargetLevel('9')">9</button>
+                            
+                            <button class="numpad-button clear" onclick="clearTargetLevel()">CLEAR</button>
+                            <button class="numpad-button" onclick="updateTargetLevel('0')">0</button>
+                            <div class="numpad-button bg-gray-700 cursor-default"></div> </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4 text-center">
+                        <div class="p-2 bg-gray-800 rounded-lg border border-gray-700">
+                            <p class="text-xs font-semibold text-gray-300">Bone Shards Needed:</p>
+                            <p id="goalShardsNeeded" class="text-lg font-bold text-red-400 mt-1">0</p>
+                            <p id="goalShardsNeededText" class="requirement-text text-red-400">No materials needed.</p>
+                        </div>
+                        
+                        <div class="p-2 bg-gray-800 rounded-lg border border-gray-700">
+                            <p class="text-xs font-semibold text-gray-300">Sunfire Wine Needed (or equivalent Jugs of Wine):</p>
+                            <p id="goalBlessedWineNeeded" class="text-lg font-bold text-red-400 mt-1">0</p>
+                            <p id="goalBlessedWineNeededText" class="requirement-text text-red-400">No materials needed.</p>
+                        </div>
+                        
+                        <div class="p-2 bg-gray-800 rounded-lg border border-gray-700">
+                            <p class="text-xs font-semibold text-gray-300">Jugs of Wine Needed (for BSW crafting):</p>
+                            <p id="goalWineNeeded" class="text-lg font-bold text-red-400 mt-1">0</p>
+                            <p id="goalWineNeededText" class="requirement-text text-red-400">No materials needed.</p>
+                        </div>
+                        
+                        <div class="p-2 bg-gray-800 rounded-lg border border-gray-700">
+                            <p class="text-xs font-semibold text-gray-300">Sunfire Splinters Needed (for BSW crafting):</p>
+                            <p id="goalSplintersNeeded" class="text-lg font-bold text-red-400 mt-1">0</p>
+                            <p id="goalSplintersNeededText" class="requirement-text text-red-400">No materials needed.</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <p class="mt-4 text-xs italic text-gray-400 text-center">Calculations are based on the XP difference to the start of the goal level and assume a 0% save chance for a conservative estimate.</p>
+            </section>
+            
+            <section class="p-4 bg-gray-900 rounded-lg border border-gray-700">
+                <h2 class="text-xl font-semibold mb-4 text-magma border-b border-gray-700 pb-2">5. Material Summary & Requirements</h2>
                 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
                     <div class="p-3 bg-gray-800 rounded-lg border border-gray-700">
@@ -792,7 +1073,7 @@
             </section>
             
             <section class="p-4 bg-gray-900 rounded-lg border border-gray-700">
-                <h2 class="text-xl font-semibold mb-2 text-magma border-b border-gray-700 pb-2">5. Zealot's Robes Bonus (Shard Save Chance)</h2>
+                <h2 class="text-xl font-semibold mb-2 text-magma border-b border-gray-700 pb-2">6. Zealot's Robes Bonus (Shard Save Chance)</h2>
                 <p class="text-xs italic text-gray-400 mb-2">Each piece found provides a 1.25% chance to save a shard.</p>
                 
                 <div id="zealotItemsList" class="mb-3">
